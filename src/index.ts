@@ -1,5 +1,5 @@
 // Main entry point - re-exports for convenience
-export { KruzicClient, type UserDetails } from "./client";
+export { KruzicClient, type Friend, type UserDetails } from "./client";
 export {
   KruzicServer,
   verifyKruzicToken,

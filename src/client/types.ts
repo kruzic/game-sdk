@@ -18,12 +18,20 @@ export interface UserDetails {
   image: string | null;
 }
 
+/** Prijatelj igrača; `id` je isti ID igrača kao u getUserId() i `sub` tokena. */
+export interface Friend {
+  id: string;
+  username: string | null;
+  avatarUrl: string | null;
+}
+
 export type MessageType =
   | "GAME_READY"
   | "IS_USER_SIGNED_IN"
   | "GET_USER_DETAILS"
   | "GET_USER_ID"
   | "GET_ID_TOKEN"
+  | "GET_FRIENDS"
   | "GET_USER_DATA"
   | "SET_USER_DATA"
   | "LIST_USER_DATA"
