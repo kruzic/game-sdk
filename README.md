@@ -95,6 +95,33 @@ Vraća listu svih sačuvanih ključeva za trenutnog korisnika.
 
 Čisti event listenere. Pozovi kada uništavaš igru.
 
+## Pozivi prijatelja
+
+Igra objavljuje da je igrač u grupi; platforma crta listu prijatelja, šalje
+poziv (push i baner, važi 5 minuta) i igri prijatelja predaje tajnu grupe.
+Igra nikada ne šalje pozive sama i ne saznaje ko je odbio.
+
+```ts
+if (await sdk.supports("invites")) showInviteButton();
+
+await sdk.setJoinable({ partyId: room.id, size: 1, maxSize: 4, joinSecret: room.code });
+inviteButton.onclick = () => sdk.openInviteDialog();
+
+// Radi i kada je igra pokrenuta iz poziva: platforma čuva poziv dok ne počnete da slušate
+sdk.onJoin((joinSecret) => joinRoom(joinSecret));
+
+sdk.onPause(() => game.pause());   // meni, pozadina ili poziv preko igre
+sdk.onResume(() => game.resume());
+```
+
+- `joinable: "friends"` dozvoljava prijateljima da uđu i bez poziva ("Pridružite se").
+- Tajnu vidi svako koga pozovete: neka bude kod sobe, ne ključ. Neka server
+  igre proveri i `getIdToken()` igrača koji ulazi.
+- Pozovite `setJoinable` ponovo kada se promeni broj igrača; `null` zatvara grupu.
+- U dev mode-u `sdk.simulateJoin("kod")` poziva vaš `onJoin`.
+- `sdk.setGameplayActive(true)` dok runda traje: platforma čuva pozive i
+  obaveštenja za kraj runde (`false`).
+
 ## Dev Mode
 
 Kada razvijaš lokalno (van Kružić iframe-a), SDK automatski prelazi u dev mode:

@@ -1,6 +1,6 @@
 {
   "name": "@kruzic/game-sdk",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "SDK for building games on the Kruzic platform - handle auth, user data, and more",
   "type": "module",
   "main": "./dist/index.js",
@@ -30,7 +30,7 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "test": "tsup && node test/verify.test.mjs"
+    "test": "tsup && node test/verify.test.mjs && node test/events.test.mjs"
   },
   "keywords": [
     "kruzic",
