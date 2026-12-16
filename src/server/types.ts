@@ -18,11 +18,10 @@ export interface ApiKeyValidation {
 }
 
 /**
- * Which player a request is about: `{ token }` from the client SDK's
- * `getIdToken()`, verified by Kružić. A bare user ID string still works but
- * is deprecated, because a player can send someone else's ID.
+ * Which player a request is about: the token from the client SDK's
+ * `getIdToken()`, verified by Kružić.
  */
-export type Player = { token: string } | string;
+export type Player = { token: string };
 
 export interface VerifyKruzicTokenOptions {
   /** Your game's Client ID (game settings, "Prijava preko Kružića"). */

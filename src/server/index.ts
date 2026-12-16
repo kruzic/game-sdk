@@ -45,9 +45,9 @@ export async function verifyKruzicToken(
   return payload as KruzicTokenClaims;
 }
 
-/** `{ token }` is verified by Kružić; a bare user ID string is deprecated. */
-function playerParam(player: Player): Record<string, string> {
-  return typeof player === "string" ? { userId: player } : { token: player.token };
+/** The player's token goes in a header, keeping it out of URLs and logs. */
+function playerHeaders(player: Player): Record<string, string> {
+  return { "X-Player-Token": player.token };
 }
 
 export class KruzicServer {
@@ -96,8 +96,10 @@ export class KruzicServer {
    * Get a stored value for a player
    */
   async getUserData<T = unknown>(player: Player, key: string): Promise<T | null> {
-    const query = new URLSearchParams({ ...playerParam(player), key });
-    const result = await this.request<UserDataResponse<T>>(`/data?${query}`);
+    const query = new URLSearchParams({ key });
+    const result = await this.request<UserDataResponse<T>>(`/data?${query}`, {
+      headers: playerHeaders(player),
+    });
     return result.data ?? null;
   }
 
@@ -111,7 +113,8 @@ export class KruzicServer {
   ): Promise<void> {
     await this.request<UserDataResponse>("/data", {
       method: "POST",
-      body: JSON.stringify({ ...playerParam(player), key, value }),
+      headers: playerHeaders(player),
+      body: JSON.stringify({ key, value }),
     });
   }
 
@@ -119,16 +122,20 @@ export class KruzicServer {
    * Delete a stored value for a player
    */
   async deleteUserData(player: Player, key: string): Promise<void> {
-    const query = new URLSearchParams({ ...playerParam(player), key });
-    await this.request<UserDataResponse>(`/data?${query}`, { method: "DELETE" });
+    const query = new URLSearchParams({ key });
+    await this.request<UserDataResponse>(`/data?${query}`, {
+      method: "DELETE",
+      headers: playerHeaders(player),
+    });
   }
 
   /**
    * List all stored keys for a player
    */
   async listUserData(player: Player): Promise<string[]> {
-    const query = new URLSearchParams(playerParam(player));
-    const result = await this.request<UserDataResponse<string[]>>(`/data/list?${query}`);
+    const result = await this.request<UserDataResponse<string[]>>("/data/list", {
+      headers: playerHeaders(player),
+    });
     return result.data ?? [];
   }
 }
