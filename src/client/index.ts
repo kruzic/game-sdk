@@ -3,6 +3,7 @@ import type {
   SDKResponse,
   UserDetails,
   Friend,
+  FriendPresence,
   MessageType,
   SchemaField,
   LeaderboardResult,
@@ -12,6 +13,7 @@ import type {
 export type {
   UserDetails,
   Friend,
+  FriendPresence,
   SchemaField,
   SchemaFieldType,
   LeaderboardEntry,
@@ -37,6 +39,7 @@ export class KruzicClient {
   private isWebView: boolean;
   private isEmbedded: boolean;
   private devMode: boolean;
+  private presenceTimers = new Set<ReturnType<typeof setInterval>>();
   private gameId: string;
 
   constructor(options: KruzicClientOptions = {}) {
@@ -211,6 +214,63 @@ export class KruzicClient {
   }
 
   /**
+   * Opis statusa koji prijatelji vide pored naziva igre ("Dan 12 · Niš").
+   * Najviše 64 znaka; `null` briše opis. Briše se i kada igrač zatvori igru.
+   */
+  async setRichPresence(text: string | null): Promise<void> {
+    if (this.devMode && !this.isEmbedded) {
+      return;
+    }
+    await this.send("SET_RICH_PRESENCE", { text });
+  }
+
+  /** Status svih prijatelja prijavljenog igrača; prazna lista za goste. */
+  async getFriendsPresence(): Promise<FriendPresence[]> {
+    if (this.devMode && !this.isEmbedded) {
+      return [];
+    }
+    return this.send<FriendPresence[]>("GET_FRIENDS_PRESENCE");
+  }
+
+  /** Prijatelji koji upravo igraju ovu igru. */
+  async getFriendsInThisGame(): Promise<FriendPresence[]> {
+    if (this.devMode && !this.isEmbedded) {
+      return [];
+    }
+    return this.send<FriendPresence[]>("GET_FRIENDS_PRESENCE", {
+      thisGame: true,
+    });
+  }
+
+  /**
+   * Poziva `callback` sa celom listom kada se status nekog prijatelja promeni.
+   * Proverava se na 30 sekundi. Vraća funkciju koja prekida praćenje.
+   */
+  onFriendsPresenceChange(
+    callback: (friends: FriendPresence[]) => void,
+  ): () => void {
+    // shortcut: polls the host every 30 s; switch to a pushed FRIENDS_PRESENCE_CHANGED message when the platform gets live push
+    let last: string | null = null;
+    const check = () =>
+      this.getFriendsPresence()
+        .then((list) => {
+          const key = JSON.stringify(list);
+          if (key !== last) {
+            last = key;
+            callback(list);
+          }
+        })
+        .catch(() => {});
+    check();
+    const timer = setInterval(check, 30_000);
+    this.presenceTimers.add(timer);
+    return () => {
+      clearInterval(timer);
+      this.presenceTimers.delete(timer);
+    };
+  }
+
+  /**
    * Vraća sačuvanu vrednost za trenutnog korisnika.
    */
   async getData<T = unknown>(key: string): Promise<T | null> {
@@ -334,6 +394,8 @@ export class KruzicClient {
    * Čisti event listener-e.
    */
   destroy(): void {
+    for (const timer of this.presenceTimers) clearInterval(timer);
+    this.presenceTimers.clear();
     window.removeEventListener("message", this.handleMessage.bind(this));
     this.pendingRequests.clear();
   }
