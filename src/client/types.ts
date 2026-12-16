@@ -4,6 +4,35 @@ export interface SDKMessage {
   payload?: unknown;
 }
 
+/** Poruka koju platforma šalje igri bez zahteva (npr. JOIN, PAUSE). */
+export interface SDKEvent {
+  type: "EVENT";
+  event: HostEventName;
+  data?: unknown;
+}
+
+export type HostEventName = "JOIN" | "PAUSE" | "RESUME";
+
+/** Razlog pauze: otvoren meni, aplikacija u pozadini ili poziv preko igre. */
+export type PauseReason = "menu" | "background" | "invite";
+
+/** Mogućnosti platforme, za `supports()`. */
+export type Capability = "friends" | "presence" | "invites" | "events";
+
+/** Grupa (soba, lobi) u koju prijatelji mogu da uđu. */
+export interface JoinableParty {
+  /** ID sobe u vašoj igri, 1-64 znaka; niko ga ne vidi. */
+  partyId: string;
+  /** Broj igrača sada (najmanje 1). */
+  size: number;
+  /** Kapacitet, od `size` do 100. Kada je puna, platforma ne nudi poziv. */
+  maxSize: number;
+  /** Tajna koju dobija igra prijatelja kroz `onJoin`; 1-256 znakova, bez razmaka. */
+  joinSecret: string;
+  /** "invite" (podrazumevano): samo pozvani. "friends": i prijatelji bez poziva. */
+  joinable?: "invite" | "friends";
+}
+
 export interface SDKResponse {
   type: "RESPONSE";
   requestId: number;
@@ -42,6 +71,10 @@ export type MessageType =
   | "GET_FRIENDS"
   | "GET_FRIENDS_PRESENCE"
   | "SET_RICH_PRESENCE"
+  | "GET_CAPABILITIES"
+  | "SET_JOINABLE"
+  | "OPEN_INVITE_DIALOG"
+  | "GET_PENDING_JOIN"
   | "GET_USER_DATA"
   | "SET_USER_DATA"
   | "LIST_USER_DATA"

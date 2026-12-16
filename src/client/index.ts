@@ -8,9 +8,17 @@ import type {
   SchemaField,
   LeaderboardResult,
   UserRankResult,
+  SDKEvent,
+  HostEventName,
+  PauseReason,
+  Capability,
+  JoinableParty,
 } from "./types";
 
 export type {
+  PauseReason,
+  Capability,
+  JoinableParty,
   UserDetails,
   Friend,
   FriendPresence,
@@ -41,6 +49,9 @@ export class KruzicClient {
   private devMode: boolean;
   private presenceTimers = new Set<ReturnType<typeof setInterval>>();
   private gameId: string;
+  private onWindowMessage = this.handleMessage.bind(this);
+  private eventListeners = new Map<HostEventName, Set<(data: unknown) => void>>();
+  private capabilities: Promise<Capability[]> | null = null;
 
   constructor(options: KruzicClientOptions = {}) {
     this.isIframe = typeof window !== "undefined" && window.parent !== window;
@@ -51,7 +62,7 @@ export class KruzicClient {
     this.gameId = options.gameId ?? "dev-game";
 
     if (this.isEmbedded) {
-      window.addEventListener("message", this.handleMessage.bind(this));
+      window.addEventListener("message", this.onWindowMessage);
     }
 
     if (this.devMode && !this.isEmbedded) {
@@ -68,7 +79,12 @@ export class KruzicClient {
   }
 
   private handleMessage(event: MessageEvent) {
-    const response = event.data as SDKResponse;
+    const msg = event.data as SDKResponse | SDKEvent | null;
+    if (msg?.type === "EVENT") {
+      this.emit(msg.event, msg.data);
+      return;
+    }
+    const response = msg as SDKResponse;
 
     if (response.type !== "RESPONSE") return;
 
@@ -270,6 +286,87 @@ export class KruzicClient {
     };
   }
 
+  private emit(event: HostEventName, data?: unknown) {
+    for (const cb of this.eventListeners.get(event) ?? []) {
+      try {
+        cb(data);
+      } catch (error) {
+        console.error(`[Kružić SDK] ${event} handler failed:`, error);
+      }
+    }
+  }
+
+  private listen(event: HostEventName, cb: (data: unknown) => void): () => void {
+    let set = this.eventListeners.get(event);
+    if (!set) this.eventListeners.set(event, (set = new Set()));
+    set.add(cb);
+    return () => set.delete(cb);
+  }
+
+  /**
+   * Da li platforma na kojoj igra radi podržava funkciju. Starije verzije
+   * aplikacije ne znaju za pozive; sakrijte svoje dugme kada vrati false.
+   */
+  async supports(feature: Capability): Promise<boolean> {
+    if (this.devMode && !this.isEmbedded) return true;
+    this.capabilities ??= this.send<Capability[]>("GET_CAPABILITIES").catch(() => []);
+    return (await this.capabilities).includes(feature);
+  }
+
+  /**
+   * Objavljuje da je igrač u grupi u koju prijatelji mogu da uđu. Pozovite
+   * ponovo kada se promeni broj igrača ili tajna; `null` zatvara grupu.
+   * Za goste ne radi ništa.
+   */
+  async setJoinable(party: JoinableParty | null): Promise<void> {
+    if (this.devMode && !this.isEmbedded) {
+      console.log("[Kružić SDK] setJoinable (dev mode)", party);
+      return;
+    }
+    await this.send("SET_JOINABLE", { party });
+  }
+
+  /**
+   * Otvara listu prijatelja platforme za slanje poziva. Vraća samo koliko
+   * je prijatelja pozvano. Igra nikada ne šalje pozive sama.
+   */
+  async openInviteDialog(): Promise<{ invited: number }> {
+    if (this.devMode && !this.isEmbedded) return { invited: 0 };
+    return this.send<{ invited: number }>("OPEN_INVITE_DIALOG");
+  }
+
+  /**
+   * Poziva `callback` sa tajnom grupe kada igrač prihvati poziv ili uđe kod
+   * prijatelja, uključujući poziv kojim je igra pokrenuta. Vraća funkciju
+   * koja prekida praćenje.
+   */
+  onJoin(callback: (joinSecret: string) => void): () => void {
+    const off = this.listen("JOIN", (data) => callback((data as { joinSecret: string }).joinSecret));
+    if (this.isEmbedded) {
+      // Poziv koji je pokrenuo igru čeka dok igra ne počne da sluša
+      this.send<{ joinSecret: string } | null>("GET_PENDING_JOIN")
+        .then((pending) => pending && this.emit("JOIN", pending))
+        .catch(() => {});
+    }
+    return off;
+  }
+
+  /** Platforma je prekrila igru (meni, pozadina, poziv): pauzirajte i utišajte. */
+  onPause(callback: (reason: PauseReason) => void): () => void {
+    return this.listen("PAUSE", (data) => callback((data as { reason: PauseReason }).reason));
+  }
+
+  /** Igra je ponovo vidljiva. */
+  onResume(callback: () => void): () => void {
+    return this.listen("RESUME", () => callback());
+  }
+
+  /** Samo za dev mode: ponaša se kao da je igrač prihvatio poziv. */
+  simulateJoin(joinSecret: string): void {
+    if (this.isEmbedded) return;
+    this.emit("JOIN", { joinSecret });
+  }
+
   /**
    * Vraća sačuvanu vrednost za trenutnog korisnika.
    */
@@ -396,7 +493,8 @@ export class KruzicClient {
   destroy(): void {
     for (const timer of this.presenceTimers) clearInterval(timer);
     this.presenceTimers.clear();
-    window.removeEventListener("message", this.handleMessage.bind(this));
+    window.removeEventListener("message", this.onWindowMessage);
+    this.eventListeners.clear();
     this.pendingRequests.clear();
   }
 }

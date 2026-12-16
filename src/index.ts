@@ -4,6 +4,9 @@ export {
   type Friend,
   type FriendPresence,
   type UserDetails,
+  type JoinableParty,
+  type PauseReason,
+  type Capability,
 } from "./client";
 export {
   KruzicServer,
