@@ -25,6 +25,14 @@ export interface Friend {
   avatarUrl: string | null;
 }
 
+/** Status prijatelja; `details` je opis koji je igra postavila (setRichPresence). */
+export interface FriendPresence {
+  id: string;
+  state: "online" | "in_game" | "away" | "offline";
+  gameId: string | null;
+  details: string | null;
+}
+
 export type MessageType =
   | "GAME_READY"
   | "IS_USER_SIGNED_IN"
@@ -32,6 +40,8 @@ export type MessageType =
   | "GET_USER_ID"
   | "GET_ID_TOKEN"
   | "GET_FRIENDS"
+  | "GET_FRIENDS_PRESENCE"
+  | "SET_RICH_PRESENCE"
   | "GET_USER_DATA"
   | "SET_USER_DATA"
   | "LIST_USER_DATA"
