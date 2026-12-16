@@ -30,7 +30,7 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "test": "tsup && node test/verify.test.mjs"
+    "test": "tsup && node test/verify.test.mjs && node test/host.test.mjs"
   },
   "keywords": [
     "kruzic",
