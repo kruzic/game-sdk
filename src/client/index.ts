@@ -2,6 +2,7 @@ import type {
   SDKMessage,
   SDKResponse,
   UserDetails,
+  Friend,
   MessageType,
   SchemaField,
   LeaderboardResult,
@@ -10,6 +11,7 @@ import type {
 
 export type {
   UserDetails,
+  Friend,
   SchemaField,
   SchemaFieldType,
   LeaderboardEntry,
@@ -195,6 +197,17 @@ export class KruzicClient {
     }
     const result = await this.send<{ token: string | null }>("GET_ID_TOKEN");
     return result.token;
+  }
+
+  /**
+   * Vraća prijatelje prijavljenog igrača, ili praznu listu za goste.
+   * Igre ne mogu slati zahteve za prijateljstvo; to ostaje na platformi.
+   */
+  async getFriends(): Promise<Friend[]> {
+    if (this.devMode && !this.isEmbedded) {
+      return [];
+    }
+    return this.send<Friend[]>("GET_FRIENDS");
   }
 
   /**
