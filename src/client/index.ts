@@ -172,7 +172,8 @@ export class KruzicClient {
   }
 
   /**
-   * Vraća ID trenutnog korisnika (za server-side API pozive).
+   * Vraća ID trenutnog korisnika. Ovo je identifikator, ne dokaz identiteta:
+   * za server vaše igre koristite getIdToken().
    */
   async getUserId(): Promise<string | null> {
     if (this.devMode && !this.isEmbedded) {
@@ -180,6 +181,20 @@ export class KruzicClient {
     }
     const result = await this.send<{ userId: string | null }>("GET_USER_ID");
     return result.userId;
+  }
+
+  /**
+   * Vraća potpisan token (JWT) prijavljenog igrača za server vaše igre,
+   * ili null za goste. Token važi 10 minuta; server ga proverava sa
+   * `verifyKruzicToken` iz `@kruzic/game-sdk/server`.
+   */
+  async getIdToken(): Promise<string | null> {
+    if (this.devMode && !this.isEmbedded) {
+      // Nema potpisanog tokena van platforme; koristite `kruzic dev`.
+      return null;
+    }
+    const result = await this.send<{ token: string | null }>("GET_ID_TOKEN");
+    return result.token;
   }
 
   /**

@@ -121,11 +121,23 @@ const sdk = new KruzicServer({
   gameId: "id-tvoje-igre"
 });
 
-// Dobij podatke korisnika (userId dobijaš iz client SDK-a)
-const data = await sdk.getUserData(userId, "highscore");
+// token šalje klijent: await kruzic.getIdToken()
+const player = { token };
+
+// Dobij podatke korisnika
+const data = await sdk.getUserData(player, "highscore");
 
 // Sačuvaj podatke korisnika
-await sdk.setUserData(userId, "highscore", 1000);
+await sdk.setUserData(player, "highscore", 1000);
+```
+
+Server igre može i sam da proveri ko je igrač, bez poziva Kružiću:
+
+```typescript
+import { verifyKruzicToken } from "@kruzic/game-sdk/server";
+
+const claims = await verifyKruzicToken(token, { clientId: process.env.KRUZIC_CLIENT_ID });
+// claims.sub je ID igrača; baca grešku ako token nije važeći
 ```
 
 ## Primer: Čuvanje napretka

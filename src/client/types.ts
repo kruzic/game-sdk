@@ -23,6 +23,7 @@ export type MessageType =
   | "IS_USER_SIGNED_IN"
   | "GET_USER_DETAILS"
   | "GET_USER_ID"
+  | "GET_ID_TOKEN"
   | "GET_USER_DATA"
   | "SET_USER_DATA"
   | "LIST_USER_DATA"
