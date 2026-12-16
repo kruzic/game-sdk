@@ -38,4 +38,15 @@ assert.deepEqual(pauses, ["menu"]);
 // An old host rejects GET_CAPABILITIES: every feature reads as unsupported
 reply = (m) => ({ type: "RESPONSE", requestId: m.requestId, success: false, error: `Unknown message type: ${m.type}` });
 assert.equal(await sdk.supports("invites"), false);
+// A host that pushes presence: the game listens instead of polling
+const sdk2 = new KruzicClient();
+reply = (m) => ({ type: "RESPONSE", requestId: m.requestId, success: true,
+  data: m.type === "GET_CAPABILITIES" ? ["presence-events"] : [] });
+const seen = [];
+const stop = sdk2.onFriendsPresenceChange((list) => seen.push(list.length));
+await tick(); await tick();
+deliver({ type: "EVENT", event: "FRIENDS_PRESENCE_CHANGED", data: [{ id: "a" }, { id: "b" }] });
+stop();
+deliver({ type: "EVENT", event: "FRIENDS_PRESENCE_CHANGED", data: [{ id: "a" }] });
+assert.deepEqual(seen, [0, 2]);
 console.log("event checks OK");

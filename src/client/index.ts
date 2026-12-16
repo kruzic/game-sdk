@@ -259,12 +259,33 @@ export class KruzicClient {
 
   /**
    * Poziva `callback` sa celom listom kada se status nekog prijatelja promeni.
-   * Proverava se na 30 sekundi. Vraća funkciju koja prekida praćenje.
+   * Kada platforma sama javlja promene, igra ih samo sluša; inače se
+   * proverava na 30 sekundi. Vraća funkciju koja prekida praćenje.
    */
   onFriendsPresenceChange(
     callback: (friends: FriendPresence[]) => void,
   ): () => void {
-    // shortcut: polls the host every 30 s; switch to a pushed FRIENDS_PRESENCE_CHANGED message when the platform gets live push
+    let stopped = false;
+    let stop = () => {
+      stopped = true;
+    };
+    this.supports("presence-events").then((pushed) => {
+      if (stopped) return;
+      stop = pushed
+        ? this.watchPresenceEvents(callback)
+        : this.pollPresence(callback);
+    });
+    return () => stop();
+  }
+
+  private watchPresenceEvents(callback: (friends: FriendPresence[]) => void) {
+    this.getFriendsPresence().then(callback).catch(() => {});
+    return this.listen("FRIENDS_PRESENCE_CHANGED", (data) =>
+      callback(data as FriendPresence[]),
+    );
+  }
+
+  private pollPresence(callback: (friends: FriendPresence[]) => void) {
     let last: string | null = null;
     const check = () =>
       this.getFriendsPresence()
@@ -359,6 +380,15 @@ export class KruzicClient {
   /** Igra je ponovo vidljiva. */
   onResume(callback: () => void): () => void {
     return this.listen("RESUME", () => callback());
+  }
+
+  /**
+   * Javite kada runda traje (true) i kada je gotova (false). Dok traje,
+   * platforma ne prekriva igru pozivima i obaveštenjima; čuva ih za kraj.
+   */
+  async setGameplayActive(active: boolean): Promise<void> {
+    if (this.devMode && !this.isEmbedded) return;
+    await this.send("SET_GAMEPLAY_ACTIVE", { active }).catch(() => {});
   }
 
   /** Samo za dev mode: ponaša se kao da je igrač prihvatio poziv. */

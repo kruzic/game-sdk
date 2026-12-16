@@ -119,6 +119,8 @@ sdk.onResume(() => game.resume());
   igre proveri i `getIdToken()` igrača koji ulazi.
 - Pozovite `setJoinable` ponovo kada se promeni broj igrača; `null` zatvara grupu.
 - U dev mode-u `sdk.simulateJoin("kod")` poziva vaš `onJoin`.
+- `sdk.setGameplayActive(true)` dok runda traje: platforma čuva pozive i
+  obaveštenja za kraj runde (`false`).
 
 ## Dev Mode
 

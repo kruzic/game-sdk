@@ -11,13 +11,13 @@ export interface SDKEvent {
   data?: unknown;
 }
 
-export type HostEventName = "JOIN" | "PAUSE" | "RESUME";
+export type HostEventName = "JOIN" | "PAUSE" | "RESUME" | "FRIENDS_PRESENCE_CHANGED";
 
 /** Razlog pauze: otvoren meni, aplikacija u pozadini ili poziv preko igre. */
 export type PauseReason = "menu" | "background" | "invite";
 
 /** Mogućnosti platforme, za `supports()`. */
-export type Capability = "friends" | "presence" | "invites" | "events";
+export type Capability = "friends" | "presence" | "presence-events" | "invites" | "events";
 
 /** Grupa (soba, lobi) u koju prijatelji mogu da uđu. */
 export interface JoinableParty {
@@ -75,6 +75,7 @@ export type MessageType =
   | "SET_JOINABLE"
   | "OPEN_INVITE_DIALOG"
   | "GET_PENDING_JOIN"
+  | "SET_GAMEPLAY_ACTIVE"
   | "GET_USER_DATA"
   | "SET_USER_DATA"
   | "LIST_USER_DATA"
