@@ -35,30 +35,32 @@ export class KruzicClient {
     { resolve: (data: unknown) => void; reject: (error: Error) => void }
   >();
   private parentOrigin: string;
-  private isIframe: boolean;
-  private isWebView: boolean;
-  private isEmbedded: boolean;
-  private devMode: boolean;
+  /**
+   * Where calls go: the app's WebView, the web page around the iframe,
+   * localStorage (dev mode outside the platform), or nowhere (calls fail).
+   */
+  private host: "webview" | "iframe" | "local" | "none";
   private presenceTimers = new Set<ReturnType<typeof setInterval>>();
   private gameId: string;
 
   constructor(options: KruzicClientOptions = {}) {
-    this.isIframe = typeof window !== "undefined" && window.parent !== window;
-    this.isWebView = typeof window !== "undefined" && !!(window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView;
-    this.isEmbedded = this.isIframe || this.isWebView;
+    const isIframe = typeof window !== "undefined" && window.parent !== window;
+    const isWebView = typeof window !== "undefined" && !!(window as unknown as { ReactNativeWebView?: unknown }).ReactNativeWebView;
+    // devMode only applies outside the platform: embedded, the host always answers
+    const devMode = options.devMode ?? !(isIframe || isWebView);
+    this.host = isWebView ? "webview" : isIframe ? "iframe" : devMode ? "local" : "none";
     this.parentOrigin = "*"; // Host će ograničiti origin
-    this.devMode = options.devMode ?? !this.isEmbedded;
     this.gameId = options.gameId ?? "dev-game";
 
-    if (this.isEmbedded) {
+    if (this.host === "webview" || this.host === "iframe") {
       window.addEventListener("message", this.handleMessage.bind(this));
     }
 
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       console.log("[Kružić SDK] Running in dev mode - using localStorage");
     }
 
-    if (this.isWebView) {
+    if (this.host === "webview") {
       console.log("[Kružić SDK] Running in React Native WebView");
     }
   }
@@ -85,10 +87,10 @@ export class KruzicClient {
   }
 
   private postToHost(message: SDKMessage): void {
-    if (this.isWebView) {
+    if (this.host === "webview") {
       // React Native WebView
       (window as unknown as { ReactNativeWebView: { postMessage: (msg: string) => void } }).ReactNativeWebView.postMessage(JSON.stringify(message));
-    } else if (this.isIframe) {
+    } else if (this.host === "iframe") {
       // Browser iframe
       window.parent.postMessage(message, this.parentOrigin);
     }
@@ -96,12 +98,12 @@ export class KruzicClient {
 
   private send<T = unknown>(type: MessageType, payload?: unknown): Promise<T> {
     // Bez embedding-a i dev mode-a, ne šaljemo poruke
-    if (!this.isEmbedded && !this.devMode) {
+    if (this.host === "none") {
       return Promise.reject(new Error("SDK must be used within Kružić iframe or WebView"));
     }
 
     // Dev mode - obrađuje se lokalno, poruka nije potrebna
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return Promise.reject(new Error("Use dev mode methods directly"));
     }
 
@@ -135,12 +137,11 @@ export class KruzicClient {
    * Obaveštava platformu da je igra učitana i spremna.
    */
   ready(): void {
-    if (!this.isEmbedded) {
-      if (this.devMode) {
-        console.log("[Kružić SDK] Game ready (dev mode)");
-      }
+    if (this.host === "local") {
+      console.log("[Kružić SDK] Game ready (dev mode)");
       return;
     }
+    if (this.host === "none") return;
 
     const message: SDKMessage = {
       type: "GAME_READY",
@@ -154,7 +155,7 @@ export class KruzicClient {
    * Proverava da li je korisnik prijavljen.
    */
   async isSignedIn(): Promise<boolean> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       // U dev mode-u uvek vraća true za testiranje
       return true;
     }
@@ -166,7 +167,7 @@ export class KruzicClient {
    * Vraća detalje o trenutnom korisniku (ako je prijavljen).
    */
   async getUserDetails(): Promise<UserDetails | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return {
         id: "dev-user",
         name: "Dev User",
@@ -181,7 +182,7 @@ export class KruzicClient {
    * za server vaše igre koristite getIdToken().
    */
   async getUserId(): Promise<string | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return "dev-user";
     }
     const result = await this.send<{ userId: string | null }>("GET_USER_ID");
@@ -194,7 +195,7 @@ export class KruzicClient {
    * `verifyKruzicToken` iz `@kruzic/game-sdk/server`.
    */
   async getIdToken(): Promise<string | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       // Nema potpisanog tokena van platforme; koristite `kruzic dev`.
       return null;
     }
@@ -207,7 +208,7 @@ export class KruzicClient {
    * Igre ne mogu slati zahteve za prijateljstvo; to ostaje na platformi.
    */
   async getFriends(): Promise<Friend[]> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return [];
     }
     return this.send<Friend[]>("GET_FRIENDS");
@@ -218,7 +219,7 @@ export class KruzicClient {
    * Najviše 64 znaka; `null` briše opis. Briše se i kada igrač zatvori igru.
    */
   async setRichPresence(text: string | null): Promise<void> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return;
     }
     await this.send("SET_RICH_PRESENCE", { text });
@@ -226,7 +227,7 @@ export class KruzicClient {
 
   /** Status svih prijatelja prijavljenog igrača; prazna lista za goste. */
   async getFriendsPresence(): Promise<FriendPresence[]> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return [];
     }
     return this.send<FriendPresence[]>("GET_FRIENDS_PRESENCE");
@@ -234,7 +235,7 @@ export class KruzicClient {
 
   /** Prijatelji koji upravo igraju ovu igru. */
   async getFriendsInThisGame(): Promise<FriendPresence[]> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       return [];
     }
     return this.send<FriendPresence[]>("GET_FRIENDS_PRESENCE", {
@@ -274,7 +275,7 @@ export class KruzicClient {
    * Vraća sačuvanu vrednost za trenutnog korisnika.
    */
   async getData<T = unknown>(key: string): Promise<T | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       const storageKey = this.getStorageKey(key);
       const value = localStorage.getItem(storageKey);
       if (!value) return null;
@@ -291,7 +292,7 @@ export class KruzicClient {
    * Čuva vrednost za trenutnog korisnika.
    */
   async setData<T = unknown>(key: string, value: T): Promise<void> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       const storageKey = this.getStorageKey(key);
       localStorage.setItem(storageKey, JSON.stringify(value));
       return;
@@ -303,7 +304,7 @@ export class KruzicClient {
    * Briše sačuvanu vrednost za trenutnog korisnika.
    */
   async deleteData(key: string): Promise<void> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       const storageKey = this.getStorageKey(key);
       localStorage.removeItem(storageKey);
       return;
@@ -315,7 +316,7 @@ export class KruzicClient {
    * Vraća listu svih sačuvanih ključeva za trenutnog korisnika.
    */
   async listData(): Promise<string[]> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       const prefix = this.getStorageKey("");
       const keys: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -334,7 +335,7 @@ export class KruzicClient {
    * Vraća null ako schema nije definisana.
    */
   async getDataSchema(): Promise<SchemaField[] | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       // Nema schema validacije u dev mode-u
       return null;
     }
@@ -350,7 +351,7 @@ export class KruzicClient {
     field: string,
     options?: { limit?: number; offset?: number }
   ): Promise<LeaderboardResult | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       // Nema leaderboard-a u dev mode-u
       return null;
     }
@@ -366,7 +367,7 @@ export class KruzicClient {
    * @param field API naziv polja
    */
   async getMyRank(field: string): Promise<UserRankResult | null> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       // Nema leaderboard-a u dev mode-u
       return null;
     }
@@ -379,7 +380,7 @@ export class KruzicClient {
    * @param delta Vrednost za dodavanje (može biti negativna)
    */
   async increment(key: string, delta: number = 1): Promise<void> {
-    if (this.devMode && !this.isEmbedded) {
+    if (this.host === "local") {
       const storageKey = this.getStorageKey(key);
       const current = localStorage.getItem(storageKey);
       const currentValue = current ? JSON.parse(current) : 0;
