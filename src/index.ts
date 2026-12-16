@@ -2,6 +2,9 @@
 export { KruzicClient, type UserDetails } from "./client";
 export {
   KruzicServer,
+  verifyKruzicToken,
+  type Player,
+  type KruzicTokenClaims,
   type KruzicServerOptions,
   type UserDataResponse,
   type ApiKeyValidation,

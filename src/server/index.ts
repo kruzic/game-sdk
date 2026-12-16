@@ -1,6 +1,54 @@
-import type { KruzicServerOptions, UserDataResponse, ApiKeyValidation } from "./types";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import type {
+  KruzicServerOptions,
+  UserDataResponse,
+  ApiKeyValidation,
+  Player,
+  KruzicTokenClaims,
+  VerifyKruzicTokenOptions,
+} from "./types";
 
-export type { KruzicServerOptions, UserDataResponse, ApiKeyValidation } from "./types";
+export type {
+  KruzicServerOptions,
+  UserDataResponse,
+  ApiKeyValidation,
+  Player,
+  KruzicTokenClaims,
+  VerifyKruzicTokenOptions,
+} from "./types";
+
+const DEFAULT_BASE_URL = "https://www.kruzic.rs";
+
+const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+/**
+ * Verify a token from the client SDK's `getIdToken()` (or an OAuth id_token
+ * from "Sign in with Kružić"). Throws if the signature, issuer, audience or
+ * expiry is wrong. No call to Kružić per request: the signing keys are
+ * fetched once and cached.
+ */
+export async function verifyKruzicToken(
+  token: string,
+  options: VerifyKruzicTokenOptions
+): Promise<KruzicTokenClaims> {
+  const issuer = options.issuer ?? DEFAULT_BASE_URL;
+  let jwks = jwksCache.get(issuer);
+  if (!jwks) {
+    jwks = createRemoteJWKSet(new URL(`${issuer}/api/auth/jwks`));
+    jwksCache.set(issuer, jwks);
+  }
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer,
+    audience: options.clientId,
+  });
+  if (!payload.sub) throw new Error("Token has no subject");
+  return payload as KruzicTokenClaims;
+}
+
+/** `{ token }` is verified by Kružić; a bare user ID string is deprecated. */
+function playerParam(player: Player): Record<string, string> {
+  return typeof player === "string" ? { userId: player } : { token: player.token };
+}
 
 export class KruzicServer {
   private apiKey: string;
@@ -10,14 +58,14 @@ export class KruzicServer {
   constructor(options: KruzicServerOptions) {
     this.apiKey = options.apiKey;
     this.gameId = options.gameId;
-    this.baseUrl = options.baseUrl || "https://www.kruzic.rs";
+    this.baseUrl = options.baseUrl || DEFAULT_BASE_URL;
   }
 
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
   ): Promise<T> {
-    const url = `${this.baseUrl}/api/sdk${endpoint}`;
+    const url = `${this.baseUrl}/api/v1/sdk${endpoint}`;
 
     const response = await fetch(url, {
       ...options,
@@ -45,46 +93,42 @@ export class KruzicServer {
   }
 
   /**
-   * Get a stored value for a user
+   * Get a stored value for a player
    */
-  async getUserData<T = unknown>(userId: string, key: string): Promise<T | null> {
-    const result = await this.request<UserDataResponse<T>>(
-      `/data?userId=${encodeURIComponent(userId)}&key=${encodeURIComponent(key)}`
-    );
+  async getUserData<T = unknown>(player: Player, key: string): Promise<T | null> {
+    const query = new URLSearchParams({ ...playerParam(player), key });
+    const result = await this.request<UserDataResponse<T>>(`/data?${query}`);
     return result.data ?? null;
   }
 
   /**
-   * Store a value for a user
+   * Store a value for a player
    */
   async setUserData<T = unknown>(
-    userId: string,
+    player: Player,
     key: string,
     value: T
   ): Promise<void> {
     await this.request<UserDataResponse>("/data", {
       method: "POST",
-      body: JSON.stringify({ userId, key, value }),
+      body: JSON.stringify({ ...playerParam(player), key, value }),
     });
   }
 
   /**
-   * Delete a stored value for a user
+   * Delete a stored value for a player
    */
-  async deleteUserData(userId: string, key: string): Promise<void> {
-    await this.request<UserDataResponse>(
-      `/data?userId=${encodeURIComponent(userId)}&key=${encodeURIComponent(key)}`,
-      { method: "DELETE" }
-    );
+  async deleteUserData(player: Player, key: string): Promise<void> {
+    const query = new URLSearchParams({ ...playerParam(player), key });
+    await this.request<UserDataResponse>(`/data?${query}`, { method: "DELETE" });
   }
 
   /**
-   * List all stored keys for a user
+   * List all stored keys for a player
    */
-  async listUserData(userId: string): Promise<string[]> {
-    const result = await this.request<UserDataResponse<string[]>>(
-      `/data/list?userId=${encodeURIComponent(userId)}`
-    );
+  async listUserData(player: Player): Promise<string[]> {
+    const query = new URLSearchParams(playerParam(player));
+    const result = await this.request<UserDataResponse<string[]>>(`/data/list?${query}`);
     return result.data ?? [];
   }
 }
