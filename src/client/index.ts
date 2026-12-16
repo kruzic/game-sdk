@@ -110,7 +110,7 @@ export class KruzicClient {
     }
   }
 
-  private send<T = unknown>(type: MessageType, payload?: unknown): Promise<T> {
+  private send<T = unknown>(type: MessageType, payload?: unknown, timeoutMs = 10_000): Promise<T> {
     // Bez embedding-a i dev mode-a, ne šaljemo poruke
     if (!this.isEmbedded && !this.devMode) {
       return Promise.reject(new Error("SDK must be used within Kružić iframe or WebView"));
@@ -137,13 +137,12 @@ export class KruzicClient {
 
       this.postToHost(message);
 
-      // Timeout nakon 10 sekundi
       setTimeout(() => {
         if (this.pendingRequests.has(id)) {
           this.pendingRequests.delete(id);
           reject(new Error(`Request timeout: ${type}`));
         }
-      }, 10000);
+      }, timeoutMs);
     });
   }
 
@@ -332,7 +331,8 @@ export class KruzicClient {
    */
   async openInviteDialog(): Promise<{ invited: number }> {
     if (this.devMode && !this.isEmbedded) return { invited: 0 };
-    return this.send<{ invited: number }>("OPEN_INVITE_DIALOG");
+    // Igrač bira prijatelje koliko god mu treba
+    return this.send<{ invited: number }>("OPEN_INVITE_DIALOG", undefined, 10 * 60_000);
   }
 
   /**
