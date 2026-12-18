@@ -2,104 +2,85 @@
 
 [![npm version](https://img.shields.io/npm/v/@kruzic/game-sdk.svg)](https://www.npmjs.com/package/@kruzic/game-sdk)
 
-SDK za pravljenje igara na [Kružić](https://kruzic.rs) platformi.
+SDK za igre na [Kružiću](https://www.kruzic.rs): prijava igrača, čuvanje napretka, rang liste,
+prijatelji, pozivi i deljenje rezultata. Igra radi u iframe-u na sajtu i u WebView-u u aplikaciji;
+SDK razgovara sa platformom preko `postMessage`.
 
-> **Demo projekat:** Pogledaj [sdk-demo](https://github.com/kruzic/sdk-demo) za kompletan primer korišćenja SDK-a.
+- Cela dokumentacija: [support.kruzic.rs/developeri/sdk/klijent](https://support.kruzic.rs/developeri/sdk/klijent/)
+- Za AI agente, sve na jednom mestu: [support.kruzic.rs/llms.txt](https://support.kruzic.rs/llms.txt)
+- Primer igre: [kruzic/sdk-demo](https://github.com/kruzic/sdk-demo)
 
-## Instalacija
+## Od nule do objavljene igre
 
 ```bash
-npm install @kruzic/game-sdk
+npx @kruzic/cli init moja-igra     # šablon: Vite + SDK + kruzic.json
+cd moja-igra && npm install
+npm run dev                         # SDK u dev mode-u (localStorage, "dev-user")
+npx @kruzic/cli login               # ili KRUZIC_TOKEN iz Podešavanja na kruzic.rs
+npx @kruzic/cli create "Moja igra"  # pravi igru na platformi i upisuje njen ID u kruzic.json
+npm run build && npx @kruzic/cli deploy
 ```
 
 ## Brzi početak
 
-```typescript
+```ts
 import { KruzicClient } from "@kruzic/game-sdk/client";
 
-const sdk = new KruzicClient();
+const sdk = new KruzicClient({ gameId: "moja-igra" }); // gameId služi samo za ključeve u dev mode-u
 
-// Obavesti platformu da je igra spremna
-sdk.ready();
+const napredak = (await sdk.getData<{ nivo: number }>("napredak")) ?? { nivo: 1 };
+sdk.ready(); // posle učitavanja: platforma skida ekran za učitavanje
 
-// Proveri da li je korisnik prijavljen
-const prijavljen = await sdk.isSignedIn();
-
-// Dobij podatke o korisniku
-const korisnik = await sdk.getUserDetails();
-console.log(korisnik?.name);
-
-// Sačuvaj podatke
-await sdk.setData("highscore", 1000);
-
-// Učitaj podatke
-const highscore = await sdk.getData("highscore");
+await sdk.setData("napredak", { nivo: 2 });
+await sdk.setData("najboljiRezultat", 1200); // broj: može na rang listu i u „Vaš napredak“
 ```
 
-## Client API
+## API (`@kruzic/game-sdk/client`)
 
-Klijentski SDK se koristi u igrama koje se pokreću unutar Kružić iframe-a.
+Sve metode su asinhrone osim `ready`, `on*` i `destroy`. Za goste (neprijavljene igrače) metode za
+prijatelje vraćaju prazne liste, a podaci se čuvaju lokalno i prenose na nalog kada se igrač prijavi.
 
-### `new KruzicClient(options?)`
+| Metoda | Vraća | Napomena |
+|---|---|---|
+| `ready()` | `void` | Pozovite kada je igra spremna za igranje. |
+| `isSignedIn()` | `boolean` | |
+| `getUserId()` | `string \| null` | Identifikator, ne dokaz identiteta. |
+| `getUserDetails()` | `{ id, name, image } \| null` | |
+| `getIdToken()` | `string \| null` | Potpisan JWT za vaš server, važi 10 minuta. |
+| `getData<T>(key)` | `T \| null` | Do 1 KB po vrednosti, JSON. |
+| `setData(key, value)` | `void` | |
+| `increment(key, delta = 1)` | `void` | Atomski, za brojače. |
+| `deleteData(key)` / `listData()` | `void` / `string[]` | |
+| `getDataSchema()` | `SchemaField[] \| null` | Polja koja ste definisali za igru. |
+| `getLeaderboard(field, { limit, offset })` | `LeaderboardResult \| null` | Samo za polja sa uključenom rang listom. |
+| `getMyRank(field)` | `{ rank, value, formattedValue } \| null` | |
+| `share(text)` | `boolean` | Meni za deljenje na telefonu, inače kopira. `false` = prikažite tekst za ručno kopiranje. |
+| `getTheme()` | `"light" \| "dark"` | Tema platforme; na starijim verzijama tema sistema. |
+| `getRoom()` / `onRoomChange(cb)` | `Room \| null` | Ljudi u istom Discord pozivu (`null` van Discorda). |
+| `supports(feature)` | `boolean` | `"friends"`, `"presence"`, `"invites"`, `"events"`, `"room"`, `"theme"`, `"share"`. |
+| `getFriends()` | `Friend[]` | |
+| `getFriendsPresence()` / `getFriendsInThisGame()` | `FriendPresence[]` | |
+| `onFriendsPresenceChange(cb)` | funkcija za odjavu | |
+| `setRichPresence(text \| null)` | `void` | Do 64 znaka, npr. „Nivo 12“. |
+| `setJoinable(party \| null)` / `openInviteDialog()` | `void` / `{ invited }` | Pozivi prijatelja, ispod. |
+| `onJoin(cb)` / `onPause(cb)` / `onResume(cb)` | funkcija za odjavu | |
+| `setGameplayActive(active)` | `void` | Dok traje runda, platforma odlaže obaveštenja. |
+| `destroy()` | `void` | Uklanja listenere. |
 
-Kreiraj novi SDK klijent.
+### Šta se vidi na stranici igre i na rang listi
 
-```typescript
-const sdk = new KruzicClient({
-  devMode: true,  // Koristi localStorage za lokalni razvoj
-  gameId: "moja-igra"  // Koristi se za localStorage ključeve u dev modu
-});
+Platforma ne zna šta znače vaši ključevi dok ih ne opišete u šemi igre. Polje tipa `number`
+označeno kao javno (`isPublic`) pojavljuje se igraču u „Vaš napredak“ na stranici igre; uz
+uključenu rang listu dobija i mesto („#12 od 340“). Šemu podesite u kontrolnoj tabli ili iz terminala:
+
+```bash
+npx @kruzic/cli sdk schema add najboljiRezultat number --name "Najbolji rezultat" --public --leaderboard desc
 ```
 
-### `sdk.ready()`
+### Pozivi prijatelja
 
-Obaveštava platformu da je igra učitana i spremna. Pozovi ovu funkciju kada se igra inicijalizuje.
-
-### `sdk.isSignedIn(): Promise<boolean>`
-
-Proverava da li je korisnik prijavljen.
-
-### `sdk.getUserId(): Promise<string | null>`
-
-Vraća ID korisnika. Vraća `null` za goste.
-
-### `sdk.getUserDetails(): Promise<UserDetails | null>`
-
-Vraća detalje o korisniku uključujući ime i sliku profila.
-
-```typescript
-interface UserDetails {
-  id: string;
-  name: string | null;
-  image: string | null;
-}
-```
-
-### `sdk.getData<T>(key: string): Promise<T | null>`
-
-Učitava sačuvanu vrednost za trenutnog korisnika.
-
-### `sdk.setData<T>(key: string, value: T): Promise<void>`
-
-Čuva vrednost za trenutnog korisnika. Vrednost može biti bilo koji JSON-serializabilan tip.
-
-### `sdk.deleteData(key: string): Promise<void>`
-
-Briše sačuvanu vrednost.
-
-### `sdk.listData(): Promise<string[]>`
-
-Vraća listu svih sačuvanih ključeva za trenutnog korisnika.
-
-### `sdk.destroy()`
-
-Čisti event listenere. Pozovi kada uništavaš igru.
-
-## Pozivi prijatelja
-
-Igra objavljuje da je igrač u grupi; platforma crta listu prijatelja, šalje
-poziv (push i baner, važi 5 minuta) i igri prijatelja predaje tajnu grupe.
-Igra nikada ne šalje pozive sama i ne saznaje ko je odbio.
+Igra objavljuje da je igrač u grupi; platforma crta listu prijatelja, šalje poziv (push i baner,
+važi 5 minuta) i igri prijatelja predaje tajnu grupe. Igra nikada ne šalje pozive sama.
 
 ```ts
 if (await sdk.supports("invites")) showInviteButton();
@@ -109,104 +90,58 @@ inviteButton.onclick = () => sdk.openInviteDialog();
 
 // Radi i kada je igra pokrenuta iz poziva: platforma čuva poziv dok ne počnete da slušate
 sdk.onJoin((joinSecret) => joinRoom(joinSecret));
-
-sdk.onPause(() => game.pause());   // meni, pozadina ili poziv preko igre
+sdk.onPause(() => game.pause()); // meni, pozadina ili poziv preko igre
 sdk.onResume(() => game.resume());
 ```
 
-- `joinable: "friends"` dozvoljava prijateljima da uđu i bez poziva ("Pridružite se").
-- Tajnu vidi svako koga pozovete: neka bude kod sobe, ne ključ. Neka server
-  igre proveri i `getIdToken()` igrača koji ulazi.
+- `joinable: "friends"` dozvoljava prijateljima da uđu i bez poziva.
+- Tajnu vidi svako koga pozovete: neka bude kod sobe, ne ključ. Server igre neka proveri i
+  `getIdToken()` igrača koji ulazi.
 - Pozovite `setJoinable` ponovo kada se promeni broj igrača; `null` zatvara grupu.
-- U dev mode-u `sdk.simulateJoin("kod")` poziva vaš `onJoin`.
-- `sdk.setGameplayActive(true)` dok runda traje: platforma čuva pozive i
-  obaveštenja za kraj runde (`false`).
 
-## Dev Mode
+## Discord poziv
 
-Kada razvijaš lokalno (van Kružić iframe-a), SDK automatski prelazi u dev mode:
+U Kružić Discord aktivnosti svi u glasovnom kanalu su u istoj sobi:
 
-- Koristi `localStorage` umesto postMessage komunikacije
-- Simulira prijavljenog korisnika sa ID-jem "dev-user"
-- Sve metode rade normalno za testiranje
-
-Možeš i eksplicitno uključiti dev mode:
-
-```typescript
-const sdk = new KruzicClient({ devMode: true });
+```ts
+const room = await sdk.getRoom(); // null van Discorda
+if (room) joinLobby(room.id);     // isti id za sve u pozivu
+sdk.onRoomChange((room) => showPlayers(room?.players ?? []));
 ```
 
-## Server API
+Serveri navedeni u podešavanjima igre rade i u Discordu, bez izmena u igri.
 
-Za igre sa backend serverom, koristi server SDK za pristup podacima preko REST API-ja.
+## Dev mode
 
-```typescript
-import { KruzicServer } from "@kruzic/game-sdk/server";
+Van Kružića (npr. `npm run dev` u pretraživaču) SDK sam prelazi u dev mode:
 
-const sdk = new KruzicServer({
-  apiKey: process.env.KRUZIC_API_KEY,
-  gameId: "id-tvoje-igre"
-});
+- podaci idu u `localStorage`, igrač je prijavljen kao `dev-user`;
+- rang lista sadrži samo vas, sa vrednošću sačuvanom pod tim ključem;
+- `getDataSchema()` vraća `null`, `supports()` vraća `true`, `simulateJoin("kod")` poziva vaš `onJoin`;
+- sve što dev mode samo glumi, SDK jednom napiše u konzoli.
 
-// token šalje klijent: await kruzic.getIdToken()
-const player = { token };
+Za proveru u okruženju nalik platformi, sa logom svih poruka: `npm run build && npx @kruzic/cli dev`.
 
-// Dobij podatke korisnika
-const data = await sdk.getUserData(player, "highscore");
+## Server API (`@kruzic/game-sdk/server`)
 
-// Sačuvaj podatke korisnika
-await sdk.setUserData(player, "highscore", 1000);
-```
+```ts
+import { KruzicServer, verifyKruzicToken } from "@kruzic/game-sdk/server";
 
-Server igre može i sam da proveri ko je igrač, bez poziva Kružiću:
+const sdk = new KruzicServer({ apiKey: process.env.KRUZIC_API_KEY, gameId: "moja-igra" });
+const player = { token }; // token šalje igra: await sdk.getIdToken()
+await sdk.setUserData(player, "najboljiRezultat", 1000);
 
-```typescript
-import { verifyKruzicToken } from "@kruzic/game-sdk/server";
-
+// Ili proverite igrača bez poziva Kružiću:
 const claims = await verifyKruzicToken(token, { clientId: process.env.KRUZIC_CLIENT_ID });
-// claims.sub je ID igrača; baca grešku ako token nije važeći
 ```
 
-## Primer: Čuvanje napretka
+## Za AI agente
 
-```typescript
-import { KruzicClient } from "@kruzic/game-sdk/client";
-
-const sdk = new KruzicClient();
-
-interface GameProgress {
-  level: number;
-  coins: number;
-  achievements: string[];
-}
-
-async function ucitajNapredak(): Promise<GameProgress> {
-  const sacuvano = await sdk.getData<GameProgress>("progress");
-  return sacuvano ?? { level: 1, coins: 0, achievements: [] };
-}
-
-async function sacuvajNapredak(napredak: GameProgress) {
-  await sdk.setData("progress", napredak);
-}
-
-// Na početku igre
-sdk.ready();
-const napredak = await ucitajNapredak();
-
-// Posle završenog nivoa
-napredak.level++;
-napredak.coins += 100;
-await sacuvajNapredak(napredak);
-```
-
-## Čuvanje podataka
-
-- **Prijavljeni korisnici**: Podaci se čuvaju na Kružić serverima i sinhronizuju između uređaja
-- **Gosti**: Podaci se čuvaju u localStorage browsera
-
-## TypeScript podrška
-
-Ovaj paket uključuje TypeScript definicije. Sve metode su potpuno tipizirane.
+- Uvezite iz `@kruzic/game-sdk/client` u igri, iz `@kruzic/game-sdk/server` samo na serveru.
+- Tipovi u `dist/client/index.d.ts` imaju opis svake metode.
+- Igru na platformi pravi i objavljuje `@kruzic/cli` (`create`, `deploy`), sa `KRUZIC_TOKEN` u okruženju,
+  bez pretraživača. `npx @kruzic/cli --help` izlistava sve komande.
+- Build mora da radi iz bilo kog foldera (Vite: `base: "./"`).
 
 ## Licenca
 

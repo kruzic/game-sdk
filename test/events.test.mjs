@@ -49,4 +49,27 @@ deliver({ type: "EVENT", event: "FRIENDS_PRESENCE_CHANGED", data: [{ id: "a" }, 
 stop();
 deliver({ type: "EVENT", event: "FRIENDS_PRESENCE_CHANGED", data: [{ id: "a" }] });
 assert.deepEqual(seen, [0, 2]);
+// The room: asked once, then pushed on every change
+const sdk3 = new KruzicClient();
+const room = { id: "i-1", platform: "discord", you: "d1", players: [] };
+reply = (m) => ({ type: "RESPONSE", requestId: m.requestId, success: true, data: m.type === "GET_ROOM" ? room : null });
+assert.deepEqual(await sdk3.getRoom(), room);
+const rooms = [];
+sdk3.onRoomChange((r) => rooms.push(r?.id ?? null));
+deliver({ type: "EVENT", event: "ROOM_CHANGED", data: { ...room, id: "i-2" } });
+deliver({ type: "EVENT", event: "ROOM_CHANGED", data: null });
+assert.deepEqual(rooms, ["i-2", null]);
 console.log("event checks OK");
+
+// Theme and share fall back when the host lacks them (old host above answers errors)
+globalThis.matchMedia = () => ({ matches: true });
+const sdkT = new KruzicClient();
+reply = (m) => m.type === "GET_CAPABILITIES"
+  ? { type: "RESPONSE", requestId: m.requestId, success: true, data: ["theme", "share"] }
+  : m.type === "GET_THEME" ? { type: "RESPONSE", requestId: m.requestId, success: true, data: "light" }
+  : m.type === "SHARE" ? { type: "RESPONSE", requestId: m.requestId, success: true, data: m.payload.text === "rezultat" }
+  : undefined;
+assert.equal(await sdkT.getTheme(), "light");
+assert.equal(await sdkT.share("rezultat"), true);
+assert.equal(await sdk.getTheme(), "dark", "old host: system theme");
+console.log("theme + share ok");

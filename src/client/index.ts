@@ -13,12 +13,16 @@ import type {
   PauseReason,
   Capability,
   JoinableParty,
-} from "./types";
+  Room,
+  Theme,
+} from "../protocol";
 
 export type {
   PauseReason,
   Capability,
   JoinableParty,
+  Room,
+  RoomPlayer,
   UserDetails,
   Friend,
   FriendPresence,
@@ -27,7 +31,8 @@ export type {
   LeaderboardEntry,
   LeaderboardResult,
   UserRankResult,
-} from "./types";
+  Theme,
+} from "../protocol";
 
 export interface KruzicClientOptions {
   /** Uključuje dev mode - koristi localStorage umesto postMessage kada nije u iframe-u */
@@ -124,9 +129,13 @@ export class KruzicClient {
     return new Promise((resolve, reject) => {
       const id = ++this.requestId;
 
+      // The timer is cleared on reply, so a long timeout (SHARE) never holds the page or a test open
+      const timer = setTimeout(() => {
+        if (this.pendingRequests.delete(id)) reject(new Error(`Request timeout: ${type}`));
+      }, timeoutMs);
       this.pendingRequests.set(id, {
-        resolve: resolve as (data: unknown) => void,
-        reject,
+        resolve: (data: unknown) => { clearTimeout(timer); (resolve as (data: unknown) => void)(data); },
+        reject: (err: Error) => { clearTimeout(timer); reject(err); },
       });
 
       const message: SDKMessage = {
@@ -136,13 +145,6 @@ export class KruzicClient {
       };
 
       this.postToHost(message);
-
-      setTimeout(() => {
-        if (this.pendingRequests.has(id)) {
-          this.pendingRequests.delete(id);
-          reject(new Error(`Request timeout: ${type}`));
-        }
-      }, timeoutMs);
     });
   }
 
@@ -391,6 +393,20 @@ export class KruzicClient {
     await this.send("SET_GAMEPLAY_ACTIVE", { active }).catch(() => {});
   }
 
+  /**
+   * Soba u kojoj je igrač (npr. Discord glasovni kanal), ili null kada nije
+   * u sobi. Svi u sobi dobijaju isti `room.id`: koristite ga kao lobi.
+   */
+  async getRoom(): Promise<Room | null> {
+    if (!this.isEmbedded) return null;
+    return this.send<Room | null>("GET_ROOM").catch(() => null);
+  }
+
+  /** Poziva `callback` kada neko uđe u sobu ili izađe iz nje. */
+  onRoomChange(callback: (room: Room | null) => void): () => void {
+    return this.listen("ROOM_CHANGED", (data) => callback((data as Room | null) ?? null));
+  }
+
   /** Samo za dev mode: ponaša se kao da je igrač prihvatio poziv. */
   simulateJoin(joinSecret: string): void {
     if (this.isEmbedded) return;
@@ -462,7 +478,7 @@ export class KruzicClient {
    */
   async getDataSchema(): Promise<SchemaField[] | null> {
     if (this.devMode && !this.isEmbedded) {
-      // Nema schema validacije u dev mode-u
+      this.devWarn("schema", "šema postoji samo na platformi; u dev mode-u getDataSchema() vraća null.");
       return null;
     }
     return this.send<SchemaField[] | null>("GET_DATA_SCHEMA");
@@ -477,10 +493,7 @@ export class KruzicClient {
     field: string,
     options?: { limit?: number; offset?: number }
   ): Promise<LeaderboardResult | null> {
-    if (this.devMode && !this.isEmbedded) {
-      // Nema leaderboard-a u dev mode-u
-      return null;
-    }
+    if (this.devMode && !this.isEmbedded) return this.devLeaderboard(field);
     return this.send<LeaderboardResult | null>("GET_LEADERBOARD", {
       field,
       limit: options?.limit,
@@ -493,10 +506,7 @@ export class KruzicClient {
    * @param field API naziv polja
    */
   async getMyRank(field: string): Promise<UserRankResult | null> {
-    if (this.devMode && !this.isEmbedded) {
-      // Nema leaderboard-a u dev mode-u
-      return null;
-    }
+    if (this.devMode && !this.isEmbedded) return this.devLeaderboard(field).userRank ?? null;
     return this.send<UserRankResult | null>("GET_MY_RANK", { field });
   }
 
@@ -515,6 +525,64 @@ export class KruzicClient {
       return;
     }
     await this.send("INCREMENT_DATA", { key, delta });
+  }
+
+  /**
+   * Tema platforme ("light" ili "dark"), da igra izgleda kao sajt ili aplikacija oko nje.
+   * Na starijim verzijama platforme i u dev mode-u vraća temu sistema.
+   */
+  async getTheme(): Promise<Theme> {
+    const system: Theme =
+      typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    if ((this.devMode && !this.isEmbedded) || !(await this.supports("theme"))) return system;
+    return (await this.send<Theme | null>("GET_THEME").catch(() => null)) ?? system;
+  }
+
+  /**
+   * Deli tekst (npr. rezultat dana) preko menija za deljenje na telefonu, ili ga kopira.
+   * Vraća false ako ni deljenje ni kopiranje nije bilo moguće, da igra prikaže tekst za ručno kopiranje.
+   */
+  async share(text: string): Promise<boolean> {
+    if (this.isEmbedded && (await this.supports("share"))) {
+      return (await this.send<boolean>("SHARE", { text }, 120_000).catch(() => false)) === true;
+    }
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({ text });
+        return true;
+      }
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return true;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Dev mode: a board with only the dev player, from the value saved under `field`
+  private devLeaderboard(field: string): LeaderboardResult {
+    this.devWarn("leaderboard", "rang lista u dev mode-u sadrži samo vas; pravu vidite na platformi.");
+    const raw = localStorage.getItem(this.getStorageKey(field));
+    const value = raw === null ? NaN : Number(JSON.parse(raw));
+    const fieldInfo = { apiName: field, displayName: field, displayTemplate: null, leaderboardSort: "desc" as const };
+    if (!Number.isFinite(value)) return { entries: [], total: 0, userRank: null, fieldInfo };
+    const formattedValue = value.toLocaleString("sr-Latn-RS");
+    return {
+      entries: [{ rank: 1, publicId: 0, username: "dev-user", tag: null, name: "Dev korisnik", image: null, value, formattedValue }],
+      total: 1,
+      userRank: { rank: 1, value, formattedValue },
+      fieldInfo,
+    };
+  }
+
+  private devWarned = new Set<string>();
+  private devWarn(key: string, message: string): void {
+    if (this.devWarned.has(key)) return;
+    this.devWarned.add(key);
+    console.warn(`[Kružić SDK] Dev mode: ${message}`);
   }
 
   /**
