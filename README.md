@@ -1,5 +1,7 @@
 # @kruzic/game-sdk
 
+> **Ovaj repozitorijum se više ne održava.** SDK se od decembra 2026. razvija zajedno sa platformom, pa ovde više nema novih verzija i odavde se ništa ne objavljuje. Najnovija verzija je na npm-u ([`@kruzic/game-sdk`](https://www.npmjs.com/package/@kruzic/game-sdk)), a dokumentacija na [support.kruzic.rs](https://support.kruzic.rs). Ovaj tekst ispod opisuje staru verziju.
+
 [![npm version](https://img.shields.io/npm/v/@kruzic/game-sdk.svg)](https://www.npmjs.com/package/@kruzic/game-sdk)
 
 SDK za pravljenje igara na [Kružić](https://kruzic.rs) platformi.
